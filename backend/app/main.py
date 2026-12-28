@@ -77,35 +77,66 @@ def message_dict(msg: Message):
 
 @app.post("/api/guest-chat")
 async def guest_chat(data: GuestChatRequest):
-    """Unauthenticated chat endpoint for the browser-only guest experience."""
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="ИИ-сервер ещё не настроен: добавьте GROQ_API_KEY в переменные окружения backend.")
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-    messages = [{
-        "role": "system",
-        "content": "Ты TUUX — дружелюбный и компетентный ИИ-помощник платформы Tuuux AI. Отвечай на языке пользователя. Помогай с программированием, Minecraft, творчеством и обычными вопросами. Будь честным и не выдумывай выполненные действия."
-    }]
-    messages.extend([m.model_dump() for m in data.messages])
+    """Unauthenticated chat endpoint; supports Gemini first, then Groq."""
+    system_prompt = (
+        "Ты TUUX — дружелюбный и компетентный ИИ-помощник платформы Tuuux AI. "
+        "Отвечай на языке пользователя. Помогай с программированием, Minecraft, "
+        "творчеством и обычными вопросами. Будь честным и не выдумывай выполненные действия."
+    )
+    gemini_key = os.getenv("GEMINI_API_KEY")
+    groq_key = os.getenv("GROQ_API_KEY")
+
     try:
         async with httpx.AsyncClient(timeout=90) as client:
-            response = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={"model": model, "messages": messages, "temperature": 0.7, "max_completion_tokens": 2048},
-            )
-            response.raise_for_status()
-            payload = response.json()
-            answer = payload["choices"][0]["message"]["content"].strip()
+            if gemini_key:
+                model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+                contents = []
+                for item in data.messages:
+                    contents.append({
+                        "role": "model" if item.role == "assistant" else "user",
+                        "parts": [{"text": item.content}],
+                    })
+                response = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": gemini_key, "Content-Type": "application/json"},
+                    json={
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "contents": contents,
+                        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048},
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+                answer = "".join(
+                    part.get("text", "")
+                    for part in payload["candidates"][0]["content"]["parts"]
+                ).strip()
+                provider_model = model
+            elif groq_key:
+                model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+                messages = [{"role": "system", "content": system_prompt}]
+                messages.extend([m.model_dump() for m in data.messages])
+                response = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                    json={"model": model, "messages": messages, "temperature": 0.7, "max_completion_tokens": 2048},
+                )
+                response.raise_for_status()
+                answer = response.json()["choices"][0]["message"]["content"].strip()
+                provider_model = model
+            else:
+                raise HTTPException(status_code=503, detail="ИИ-сервер ещё не настроен: добавьте GEMINI_API_KEY в секреты Hugging Face.")
         if not answer:
             raise ValueError("Пустой ответ модели")
-        return {"content": answer, "model": model}
+        return {"content": answer, "model": provider_model}
+    except HTTPException:
+        raise
     except httpx.HTTPStatusError as exc:
         status_code = exc.response.status_code
-        if status_code == 401:
-            raise HTTPException(status_code=502, detail="Ключ Groq не принят. Проверьте GROQ_API_KEY в настройках backend.")
+        if status_code in (401, 403):
+            raise HTTPException(status_code=502, detail="API-ключ ИИ не принят. Проверьте секрет в настройках backend.")
         if status_code == 429:
-            raise HTTPException(status_code=429, detail="Сервис ИИ временно ограничил запросы. Попробуйте чуть позже.")
+            raise HTTPException(status_code=429, detail="Сервис ИИ временно ограничил запросы. Попробуйте позже.")
         raise HTTPException(status_code=502, detail=f"Ошибка провайдера ИИ: HTTP {status_code}.")
     except (httpx.TimeoutException, httpx.RequestError):
         raise HTTPException(status_code=504, detail="Сервис ИИ не ответил вовремя. Попробуйте ещё раз.")
