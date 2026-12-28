@@ -1,0 +1,95 @@
+const API = "https://generativelanguage.googleapis.com/v1beta";
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type"
+};
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" }
+});
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+    if (url.pathname === "/health") return json({ status: "ok", service: "Tuuux AI" });
+    if (!env.GEMINI_API_KEY) return json({ error: "Не настроен GEMINI_API_KEY в Cloudflare Secrets." }, 500);
+
+    try {
+      if (url.pathname === "/api/guest-chat" && request.method === "POST") {
+        const body = await request.json();
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const contents = messages.map(m => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: String(m.content || "").slice(0, 12000) }]
+        }));
+        const response = await fetch(`${API}/models/gemini-3.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents, generationConfig: { temperature: 0.7, maxOutputTokens: 4096 } })
+        });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || "Ошибка Gemini Chat API." }, response.status);
+        const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "Не удалось получить ответ.";
+        return json({ content: answer });
+      }
+
+      if (url.pathname === "/api/generate-image" && request.method === "POST") {
+        const { prompt = "" } = await request.json();
+        if (!String(prompt).trim()) return json({ error: "Напиши описание картинки." }, 400);
+        const response = await fetch(`${API}/models/gemini-3.1-flash-lite-image:generateContent?key=${env.GEMINI_API_KEY}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: String(prompt).slice(0, 4000) }] }],
+            generationConfig: { responseModalities: ["IMAGE"] }
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || "Ошибка генерации изображения." }, response.status);
+        const part = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+        if (!part) return json({ error: "Модель не вернула изображение. Попробуй другое описание." }, 502);
+        return json({ data: part.inlineData.data, mimeType: part.inlineData.mimeType || "image/png" });
+      }
+
+      if (url.pathname === "/api/generate-video" && request.method === "POST") {
+        const { prompt = "" } = await request.json();
+        if (!String(prompt).trim()) return json({ error: "Напиши описание видео." }, 400);
+        const response = await fetch(`${API}/interactions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+          body: JSON.stringify({
+            model: "gemini-omni-1.2-flash",
+            input: String(prompt).slice(0, 4000),
+            background: true,
+            store: true,
+            generation_config: { video_config: { task: "text_to_video" } },
+            response_format: { type: "video", aspect_ratio: "16:9", duration: "8s", resolution: "720p" }
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || data.message || "Ошибка запуска генерации видео. Возможно, API не включён для этого ключа." }, response.status);
+        if (!data.id) return json({ error: "Сервис видео не вернул идентификатор задачи." }, 502);
+        return json({ id: data.id, status: data.status || "processing" }, 202);
+      }
+
+      if (url.pathname === "/api/video-status" && request.method === "GET") {
+        const id = url.searchParams.get("id");
+        if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return json({ error: "Неверный ID видео." }, 400);
+        const response = await fetch(`${API}/interactions/${encodeURIComponent(id)}`, {
+          headers: { "x-goog-api-key": env.GEMINI_API_KEY }
+        });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || "Не удалось проверить статус видео." }, response.status);
+        if (data.status === "failed") return json({ status: "failed", error: data.error?.message || "Генерация видео не удалась." });
+        if (data.status !== "completed") return json({ status: data.status || "processing" });
+        const outputs = (data.steps || []).filter(s => s.type === "model_output").flatMap(s => s.content || []);
+        const video = outputs.find(x => x.type === "video" && x.data) || outputs.find(x => x.data);
+        if (!video) return json({ status: "failed", error: "Сервис завершил задачу, но не вернул видеофайл." }, 502);
+        return json({ status: "completed", data: video.data, mimeType: video.mime_type || "video/mp4" });
+      }
+
+      return json({ error: "Not found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "Внутренняя ошибка сервера." }, 500);
+    }
+  }
+};
