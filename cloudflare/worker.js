@@ -12,12 +12,13 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
-    if (url.pathname === "/health") return json({ status: "ok", service: "Tuuux AI" });
+    if (path === "/health") return json({ status: "ok", service: "Tuuux AI" });
     if (!env.GEMINI_API_KEY) return json({ error: "Не настроен GEMINI_API_KEY в Cloudflare Secrets." }, 500);
 
     try {
-      if (url.pathname === "/api/test" && request.method === "POST") {
+      if (path === "/api/test" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
         const model = modelId(body.model);
         const response = await fetch(`${API}/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`, {
@@ -29,7 +30,7 @@ export default {
         return json({ status: "ok", model });
       }
 
-      if (url.pathname === "/api/guest-chat" && request.method === "POST") {
+      if (path === "/api/guest-chat" && request.method === "POST") {
         const body = await request.json();
         const messages = Array.isArray(body.messages) ? body.messages : [];
         const contents = messages.map(m => ({
@@ -46,7 +47,7 @@ export default {
         return json({ content: answer });
       }
 
-      if (url.pathname === "/api/homework" && request.method === "POST") {
+      if (path === "/api/homework" && request.method === "POST") {
         const body = await request.json();
         const prompt = String(body.prompt || "").trim();
         const images = Array.isArray(body.images) ? body.images.slice(0,5) : [];
@@ -62,7 +63,7 @@ export default {
         return json({ content: answer });
       }
 
-      if (url.pathname === "/api/analyze-video" && request.method === "POST") {
+      if (path === "/api/analyze-video" && request.method === "POST") {
         const body = await request.json();
         const prompt = String(body.prompt || "").trim();
         const frames = Array.isArray(body.frames) ? body.frames : [];
@@ -83,24 +84,27 @@ export default {
         return json({ content: answer });
       }
 
-      if (url.pathname === "/api/generate-image" && request.method === "POST") {
-        const { prompt = "", model } = await request.json();
+      if (path === "/api/generate-image" && request.method === "POST") {
+        const { prompt = "" } = await request.json();
         if (!String(prompt).trim()) return json({ error: "Напиши описание картинки." }, 400);
-        const response = await fetch(`${API}/models/${modelId(model)}:generateContent?key=${env.GEMINI_API_KEY}`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
+        // Image generation uses a dedicated Nano Banana model, not the selected text model.
+        const response = await fetch(`${API}/interactions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: String(prompt).slice(0, 4000) }] }],
-            generationConfig: { responseModalities: ["IMAGE"] }
+            model: "gemini-3.1-flash-image",
+            input: String(prompt).slice(0, 4000),
+            response_format: { type: "image", aspect_ratio: "1:1" }
           })
         });
         const data = await response.json();
-        if (!response.ok) return json({ error: data.error?.message || "Ошибка генерации изображения." }, response.status);
-        const part = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
-        if (!part) return json({ error: "Модель не вернула изображение. Попробуй другое описание." }, 502);
-        return json({ data: part.inlineData.data, mimeType: part.inlineData.mimeType || "image/png" });
+        if (!response.ok) return json({ error: data.error?.message || data.message || "Ошибка генерации изображения.", upstreamStatus: response.status }, response.status);
+        const image = data.output_image || (data.steps || []).flatMap(step => step.content || []).find(item => item.type === "image" && item.data);
+        if (!image?.data) return json({ error: "Модель не вернула изображение. Попробуй другое описание." }, 502);
+        return json({ data: image.data, mimeType: image.mime_type || "image/png" });
       }
 
-      if (url.pathname === "/api/generate-video" && request.method === "POST") {
+      if (path === "/api/generate-video" && request.method === "POST") {
         const { prompt = "" } = await request.json();
         if (!String(prompt).trim()) return json({ error: "Напиши описание видео." }, 400);
         const response = await fetch(`${API}/interactions`, {
@@ -121,7 +125,7 @@ export default {
         return json({ id: data.id, status: data.status || "processing" }, 202);
       }
 
-      if (url.pathname === "/api/video-status" && request.method === "GET") {
+      if (path === "/api/video-status" && request.method === "GET") {
         const id = url.searchParams.get("id");
         if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return json({ error: "Неверный ID видео." }, 400);
         const response = await fetch(`${API}/interactions/${encodeURIComponent(id)}`, {
@@ -137,7 +141,7 @@ export default {
         return json({ status: "completed", data: video.data, mimeType: video.mime_type || "video/mp4" });
       }
 
-      return json({ error: "Not found" }, 404);
+      return json({ error: "Not found", path, method: request.method, availableRoutes: ["/health", "/api/test", "/api/guest-chat", "/api/homework", "/api/analyze-video", "/api/generate-image", "/api/generate-video", "/api/video-status"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : "Внутренняя ошибка сервера." }, 500);
     }
