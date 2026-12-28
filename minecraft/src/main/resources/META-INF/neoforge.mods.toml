@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="oldhousestory"
+version="${file.jarVersion}"
+displayName="Old House Story"
+authors="Tuuux"
+description='''A starter framework for story maps: NPC dialogue, quests and scene tools are being added.'''
+
+[[dependencies.oldhousestory]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.oldhousestory]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
