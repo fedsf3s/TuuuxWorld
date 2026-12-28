@@ -5,6 +5,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.commands.Commands;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 
@@ -14,6 +15,7 @@ public final class OldHouseStory {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public OldHouseStory() {
+        NeoForge.EVENT_BUS.register(this);
         LOGGER.info("Old House Story loaded.");
     }
 
@@ -29,6 +31,5 @@ public final class OldHouseStory {
                     return 1;
                 })
         );
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(this);
     }
 }
