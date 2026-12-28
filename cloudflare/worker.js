@@ -4,6 +4,7 @@ const cors = {
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type"
 };
+const modelId = (value) => value === "rtp" ? "gemini-3.5-flash" : "gemini-3.5-flash-lite";
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" }
 });
@@ -16,6 +17,18 @@ export default {
     if (!env.GEMINI_API_KEY) return json({ error: "Не настроен GEMINI_API_KEY в Cloudflare Secrets." }, 500);
 
     try {
+      if (url.pathname === "/api/test" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const model = modelId(body.model);
+        const response = await fetch(`${API}/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Ответь одним словом: подключено." }] }], generationConfig: { maxOutputTokens: 20 } })
+        });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || "Проверка модели не прошла." }, response.status);
+        return json({ status: "ok", model });
+      }
+
       if (url.pathname === "/api/guest-chat" && request.method === "POST") {
         const body = await request.json();
         const messages = Array.isArray(body.messages) ? body.messages : [];
@@ -23,7 +36,7 @@ export default {
           role: m.role === "assistant" ? "model" : "user",
           parts: [{ text: String(m.content || "").slice(0, 12000) }]
         }));
-        const response = await fetch(`${API}/models/gemini-3.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`, {
+        const response = await fetch(`${API}/models/${modelId(body.model)}:generateContent?key=${env.GEMINI_API_KEY}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contents, generationConfig: { temperature: 0.7, maxOutputTokens: 4096 } })
         });
@@ -42,7 +55,7 @@ export default {
         const parts = [{ text: `Ты — доброжелательный русскоязычный помощник по учёбе. Помогай понять домашнее задание, объясняй решение пошагово и простыми словами. Если пользователь просит только ответ, дай его, но по возможности добавь короткую проверку. Внимательно прочитай текст на изображениях. Если что-то неразборчиво, уточни, не выдумывай условие. Кадры видео идут по времени; укажи, что именно видно, и учитывай пропуски между кадрами.\n\nЗадание пользователя: ${prompt.slice(0,6000) || "Определи задание по прикреплённым материалам и помоги выполнить его."}\nДлительность видео: ${Number(body.duration || 0).toFixed(2)} секунд.` }];
         for (const img of images) { if (typeof img?.data === "string" && img.data.length <= 11000000 && /^image\//.test(img.mimeType || "")) parts.push({ inline_data: { mime_type: img.mimeType, data: img.data } }); }
         for (const frame of frames) { if (typeof frame?.data === "string" && frame.data.length <= 1100000) { parts.push({ text: `Кадр видео на отметке ${Number(frame.time || 0).toFixed(2)} секунд:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: frame.data } }); } }
-        const response = await fetch(`${API}/models/gemini-3.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000 } }) });
+        const response = await fetch(`${API}/models/${modelId(body.model)}:generateContent?key=${env.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000 } }) });
         const data = await response.json();
         if (!response.ok) return json({ error: data.error?.message || "Ошибка сервиса домашней работы." }, response.status);
         const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "Не удалось получить ответ.";
@@ -63,7 +76,7 @@ export default {
           parts.push({ inline_data: { mime_type: "image/jpeg", data: frame.data } });
         }
         if (parts.length < 3) return json({ error: "Не удалось получить изображения кадров." }, 400);
-        const response = await fetch(`${API}/models/gemini-3.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.3, maxOutputTokens: 6000 } }) });
+        const response = await fetch(`${API}/models/${modelId(body.model)}:generateContent?key=${env.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.3, maxOutputTokens: 6000 } }) });
         const data = await response.json();
         if (!response.ok) return json({ error: data.error?.message || "Ошибка анализа видео через Gemini." }, response.status);
         const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "ИИ не смог описать выбранные кадры.";
@@ -71,9 +84,9 @@ export default {
       }
 
       if (url.pathname === "/api/generate-image" && request.method === "POST") {
-        const { prompt = "" } = await request.json();
+        const { prompt = "", model } = await request.json();
         if (!String(prompt).trim()) return json({ error: "Напиши описание картинки." }, 400);
-        const response = await fetch(`${API}/models/gemini-3.1-flash-lite-image:generateContent?key=${env.GEMINI_API_KEY}`, {
+        const response = await fetch(`${API}/models/${modelId(model)}:generateContent?key=${env.GEMINI_API_KEY}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: String(prompt).slice(0, 4000) }] }],
