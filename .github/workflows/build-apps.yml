@@ -1,0 +1,110 @@
+name: Build Tuuux AI apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/build-apps.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm install
+      - name: Build web app
+        working-directory: frontend
+        run: npm run build
+      - name: Build Windows EXE
+        working-directory: frontend
+        run: npx electron-builder --win nsis --x64
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: tuuux-windows
+          path: frontend/release/TuuuxAI-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm install
+      - name: Build web app
+        working-directory: frontend
+        run: npm run build
+      - name: Create Android project
+        working-directory: frontend
+        run: npx cap add android
+      - name: Sync Android app
+        working-directory: frontend
+        run: npx cap sync android
+      - name: Build APK
+        working-directory: frontend/android
+        run: ./gradlew assembleDebug
+      - name: Prepare APK
+        run: cp frontend/android/app/build/outputs/apk/debug/app-debug.apk TuuuxAI-Android.apk
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tuuux-android
+          path: TuuuxAI-Android.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish downloads
+    runs-on: ubuntu-latest
+    needs: [windows, android]
+    steps:
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: tuuux-windows
+          path: downloads
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: tuuux-android
+          path: downloads
+      - name: Publish latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Tuuux AI — последняя версия
+          target_commitish: main
+          update_tag: true
+          make_latest: true
+          overwrite_files: true
+          files: |
+            downloads/TuuuxAI-Setup.exe
+            downloads/TuuuxAI-Android.apk
