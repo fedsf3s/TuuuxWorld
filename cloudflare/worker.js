@@ -33,6 +33,27 @@ export default {
         return json({ content: answer });
       }
 
+      if (url.pathname === "/api/analyze-video" && request.method === "POST") {
+        const body = await request.json();
+        const prompt = String(body.prompt || "").trim();
+        const frames = Array.isArray(body.frames) ? body.frames : [];
+        if (!prompt) return json({ error: "Напиши, что нужно узнать из видео." }, 400);
+        if (!frames.length || frames.length > 24) return json({ error: "Нужно передать от 1 до 24 кадров видео." }, 400);
+        const parts = [{ text: `Ты анализируешь видео по извлечённым кадрам. Имя файла: ${String(body.fileName || "video").slice(0,160)}. Длительность: ${Number(body.duration || 0).toFixed(2)} секунд. Кадры идут по порядку, перед каждым указана временная отметка. Не выдумывай невидимые события; отмечай пропуски между кадрами. Отвечай на русском и используй таймкоды.\n\nЗадача: ${prompt.slice(0,5000)}` }];
+        for (const frame of frames) {
+          if (!frame || typeof frame.data !== "string" || frame.data.length > 1400000) continue;
+          const time = Number(frame.time);
+          parts.push({ text: `Кадр на отметке ${Number.isFinite(time) ? time.toFixed(2) : "?"} секунд:` });
+          parts.push({ inline_data: { mime_type: "image/jpeg", data: frame.data } });
+        }
+        if (parts.length < 3) return json({ error: "Не удалось получить изображения кадров." }, 400);
+        const response = await fetch(`${API}/models/gemini-3.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.3, maxOutputTokens: 6000 } }) });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || "Ошибка анализа видео через Gemini." }, response.status);
+        const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "ИИ не смог описать выбранные кадры.";
+        return json({ content: answer });
+      }
+
       if (url.pathname === "/api/generate-image" && request.method === "POST") {
         const { prompt = "" } = await request.json();
         if (!String(prompt).trim()) return json({ error: "Напиши описание картинки." }, 400);
