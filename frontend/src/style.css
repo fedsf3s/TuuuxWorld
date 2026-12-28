@@ -7,3 +7,5 @@ button{font:inherit;cursor:pointer;color:inherit}.sidebar{width:274px;min-width:
 @media(max-width:520px){.studioform{padding:13px}.studiochoices{grid-template-columns:1fr}.studiochoices button{padding:12px}}
 
 .buildlink{display:block;text-align:center;color:#65cef5;font-size:12px;font-weight:700;text-decoration:none;padding:7px}.buildlink:hover{text-decoration:underline}
+
+.mediaResult{margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}.mediaResult img,.mediaResult video{display:block;width:100%;max-height:520px;object-fit:contain;border-radius:8px;background:#080b10}.mediaPage .studioform{margin-top:24px}.mediaPage .studiochoices button{display:flex;align-items:center;justify-content:center;gap:7px}
