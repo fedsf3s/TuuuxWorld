@@ -32,8 +32,8 @@ export default function App(){
       <button className="newchat" onClick={newChat}><Plus size={17}/> Новый чат</button>
       <div className="navlabel">РАБОЧЕЕ ПРОСТРАНСТВО</div>
       <button className={`navitem ${section==="chat"?"selected":""}`} onClick={()=>setSection("chat")}><MessageSquare size={17}/> Чат</button>
-      <button className={`navitem ${section==="minecraft"?"selected":""}`} onClick={()=>setSection("minecraft")}><Hammer size={17}/> Minecraft Studio <span className="soon">SOON</span></button>
-      <button className={`navitem ${section==="universe"?"selected":""}`} onClick={()=>setSection("universe")}><Clapperboard size={17}/> Моя вселенная <span className="soon">SOON</span></button>
+      <button className={`navitem ${section==="minecraft"?"selected":""}`} onClick={()=>setSection("minecraft")}><Hammer size={17}/> Minecraft Studio</button>
+      <button className={`navitem ${section==="universe"?"selected":""}`} onClick={()=>setSection("universe")}><Clapperboard size={17}/> Моя вселенная</button>
       <div className="historyhead"><span>ИСТОРИЯ</span><span>{chats.length}</span></div>
       <div className="history">{chats.map(c=><div key={c.id} className={`historyrow ${active===c.id?"active":""}`}><button onClick={()=>choose(c.id)}><MessageSquare size={15}/><span>{c.title}</span></button><div className="rowactions"><button title="Переименовать" onClick={()=>rename(c)}><Pencil size={13}/></button><button title="Удалить" onClick={()=>remove(c)}><Trash2 size={13}/></button></div></div>)}
         {!chats.length&&<p className="muted tiny">Твои чаты появятся здесь</p>}</div>
@@ -52,7 +52,7 @@ export default function App(){
           <label>Что должен делать мод?<textarea value={studioDescription} onChange={e=>setStudioDescription(e.target.value)} placeholder="Опиши NPC, скины, диалоги, квесты и нужные команды..." rows={5}/></label>
           <div className="studioinfo"><b>Платформа:</b> Minecraft Java · NeoForge 1.21.1 · Java 21</div>
           <button className="studioStart" disabled={!studioDescription.trim()||busy} onClick={()=>{const kind=studioKind==="story"?"сюжетный мод":studioKind==="npc"?"мод с NPC и диалогами":"универсальный редактор историй";const task="Ты — технический разработчик Minecraft-модов. Подготовь проект «"+(studioName.trim()||"Новый проект")+"»: "+kind+". Платформа: Minecraft Java 1.21.1, NeoForge, Java 21. Описание пользователя: "+studioDescription.trim()+"\n\nРаботай как инженер: сначала выдай структуру Gradle-проекта, затем полный исходный код каждого файла с точными путями, без пропусков и псевдокода. Используй совместимый NeoForge MDK. Обязательно укажи, как собрать готовый JAR командой ./gradlew build и где он появится. Не утверждай, что JAR уже собран или прикреплён, если это не так. Если ответ не помещается, продолжай по файлам и явно укажи следующий файл.";setSection("chat");send(task);}}><Hammer size={17}/> Создать проект с TUUX</button>
-          <p className="studiohint">TUUX подготовит исходники и инструкцию сборки. Автоматическая сборка и выдача готового .jar пока подключаются отдельно.</p>
+          <a className="buildlink" href="https://github.com/fedsf3s/TuuuxWorld/actions/workflows/build-minecraft.yml" target="_blank" rel="noreferrer">Открыть сборки .jar в GitHub Actions ↗</a><p className="studiohint">Сейчас доступен базовый NeoForge-проект. TUUX помогает подготовить исходники в чате; автоматическая передача каждого сгенерированного проекта в сборщик ещё требует подключения GitHub-доступа на сервере.</p>
         </div>:<div className="roadmap"><div><b>Сюжет и сценарии</b><span>Создавай персонажей, диалоги и квесты через чат TUUX.</span></div><div><b>Герои и злодеи</b><span>Опиши персонажа в чате — TUUX поможет подготовить его.</span></div><div><b>Карты эпизодов</b><span>Генерация структуры сюжета доступна через чат.</span></div></div>}
       </div>}
     </main>
