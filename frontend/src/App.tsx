@@ -10,10 +10,11 @@ export default function App(){
   const [chats,setChats]=useState<Chat[]>([]), [active,setActive]=useState<number|null>(null), [messages,setMessages]=useState<Message[]>([]);
   const [draft,setDraft]=useState(""), [busy,setBusy]=useState(false), [dark,setDark]=useState(true), [sidebar,setSidebar]=useState(true), [section,setSection]=useState("chat"), [error,setError]=useState("");
   const [messageStore,setMessageStore]=useState<Record<number,Message[]>>({});
+  const [storageReady,setStorageReady]=useState(false);
   const end=useRef<HTMLDivElement>(null);
-  useEffect(()=>{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const saved=JSON.parse(raw) as StoredData;setChats(saved.chats||[]);setMessageStore(saved.messages||{});const first=saved.chats?.[0];if(first){setActive(first.id);setMessages(saved.messages?.[first.id]||[]);}}}catch{localStorage.removeItem(STORAGE_KEY);}},[]);
+  useEffect(()=>{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const saved=JSON.parse(raw) as StoredData;setChats(saved.chats||[]);setMessageStore(saved.messages||{});const first=saved.chats?.[0];if(first){setActive(first.id);setMessages(saved.messages?.[first.id]||[]);}}}catch{localStorage.removeItem(STORAGE_KEY);}finally{setStorageReady(true);}},[]);
   useEffect(()=>{end.current?.scrollIntoView({behavior:"smooth"});},[messages,busy]);
-  useEffect(()=>{localStorage.setItem(STORAGE_KEY,JSON.stringify({chats,messages:messageStore}));},[chats,messageStore]);
+  useEffect(()=>{if(storageReady)localStorage.setItem(STORAGE_KEY,JSON.stringify({chats,messages:messageStore}));},[chats,messageStore,storageReady]);
   const choose=(id:number)=>{setActive(id);setMessages(messageStore[id]||[]);setSection("chat");setError("");};
   const newChat=()=>{const id=Date.now();const c:Chat={id,title:"Новый чат",created_at:new Date().toISOString(),updated_at:new Date().toISOString()};setChats(p=>[c,...p]);setMessageStore(p=>({...p,[id]:[]}));setActive(id);setMessages([]);setSection("chat");setError("");};
   const send=async()=>{if(!draft.trim()||busy)return;let id=active;if(!id){id=Date.now();const c:Chat={id,title:draft.trim().slice(0,40),created_at:new Date().toISOString(),updated_at:new Date().toISOString()};setChats(p=>[c,...p]);setActive(id);}
