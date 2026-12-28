@@ -1,1 +1,18 @@
-{"name":"Tuuux AI","short_name":"Tuuux AI","start_url":"/","display":"standalone","background_color":"#101827","theme_color":"#101827","description":"Your AI. Your world. Your creation.","icons":[]}
+{
+  "name": "Tuuux AI",
+  "short_name": "Tuuux",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#101827",
+  "description": "Твой ИИ-помощник для творчества и Minecraft-разработки",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
