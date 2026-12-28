@@ -4,7 +4,7 @@ import { Plus, MessageSquare, Settings, Sun, Moon, Send, Sparkles, Menu, X, Penc
 type Chat = {id:number; title:string; created_at:string; updated_at:string};
 type Message = {id:number; role:"user"|"assistant"; content:string; created_at:string};
 const STORAGE_KEY = "tuuux_guest_chats_v1";
-const API_BASE = ((import.meta as any).env?.VITE_API_URL || "").replace(/\\/$/, "");
+const API_BASE = ((import.meta as any).env?.VITE_API_URL || "").replace(/\/$/, "");
 type StoredData = {chats:Chat[]; messages:Record<number,Message[]>};
 export default function App(){
   const [chats,setChats]=useState<Chat[]>([]), [active,setActive]=useState<number|null>(null), [messages,setMessages]=useState<Message[]>([]);
