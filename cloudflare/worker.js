@@ -33,6 +33,23 @@ export default {
         return json({ content: answer });
       }
 
+      if (url.pathname === "/api/homework" && request.method === "POST") {
+        const body = await request.json();
+        const prompt = String(body.prompt || "").trim();
+        const images = Array.isArray(body.images) ? body.images.slice(0,5) : [];
+        const frames = Array.isArray(body.frames) ? body.frames.slice(0,12) : [];
+        if (!prompt && !images.length && !frames.length) return json({ error: "Напиши задание или прикрепи фото/видео." }, 400);
+        const parts = [{ text: `Ты — доброжелательный русскоязычный помощник по учёбе. Помогай понять домашнее задание, объясняй решение пошагово и простыми словами. Если пользователь просит только ответ, дай его, но по возможности добавь короткую проверку. Внимательно прочитай текст на изображениях. Если что-то неразборчиво, уточни, не выдумывай условие. Кадры видео идут по времени; укажи, что именно видно, и учитывай пропуски между кадрами.\n\nЗадание пользователя: ${prompt.slice(0,6000) || "Определи задание по прикреплённым материалам и помоги выполнить его."}\nДлительность видео: ${Number(body.duration || 0).toFixed(2)} секунд.` }];
+        for (const img of images) { if (typeof img?.data === "string" && img.data.length <= 11000000 && /^image\//.test(img.mimeType || "")) parts.push({ inline_data: { mime_type: img.mimeType, data: img.data } }); }
+        for (const frame of frames) { if (typeof frame?.data === "string" && frame.data.length <= 1100000) { parts.push({ text: `Кадр видео на отметке ${Number(frame.time || 0).toFixed(2)} секунд:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: frame.data } }); } }
+        if (parts.length === 1) return json({ error: "Не удалось прочитать вложения. Попробуй другое фото или видео." }, 400);
+        const response = await fetch(`${API}/models/gemini-3.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000 } }) });
+        const data = await response.json();
+        if (!response.ok) return json({ error: data.error?.message || "Ошибка сервиса домашней работы." }, response.status);
+        const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "Не удалось получить ответ.";
+        return json({ content: answer });
+      }
+
       if (url.pathname === "/api/analyze-video" && request.method === "POST") {
         const body = await request.json();
         const prompt = String(body.prompt || "").trim();
