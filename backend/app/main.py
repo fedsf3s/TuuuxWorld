@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Tuuux AI API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax", https_only=COOKIE_SECURE, session_cookie="tuuux_session")
-app.add_middleware(CORSMiddleware, allow_origins=[FRONTEND_URL], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS", FRONTEND_URL).split(",") if x.strip()], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 oauth = OAuth()
 client_id = os.getenv("GOOGLE_CLIENT_ID")
@@ -51,6 +51,13 @@ class ChatRename(BaseModel):
 class MessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
 
+class GuestChatMessage(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=12000)
+
+class GuestChatRequest(BaseModel):
+    messages: list[GuestChatMessage] = Field(min_length=1, max_length=30)
+
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     uid = request.session.get("user_id")
     if not uid:
@@ -66,6 +73,44 @@ def chat_dict(chat: Chat):
 
 def message_dict(msg: Message):
     return {"id": msg.id, "role": msg.role, "content": msg.content, "created_at": msg.created_at.isoformat()}
+
+
+@app.post("/api/guest-chat")
+async def guest_chat(data: GuestChatRequest):
+    """Unauthenticated chat endpoint for the browser-only guest experience."""
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="ИИ-сервер ещё не настроен: добавьте GROQ_API_KEY в переменные окружения backend.")
+    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    messages = [{
+        "role": "system",
+        "content": "Ты TUUX — дружелюбный и компетентный ИИ-помощник платформы Tuuux AI. Отвечай на языке пользователя. Помогай с программированием, Minecraft, творчеством и обычными вопросами. Будь честным и не выдумывай выполненные действия."
+    }]
+    messages.extend([m.model_dump() for m in data.messages])
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={"model": model, "messages": messages, "temperature": 0.7, "max_completion_tokens": 2048},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            answer = payload["choices"][0]["message"]["content"].strip()
+        if not answer:
+            raise ValueError("Пустой ответ модели")
+        return {"content": answer, "model": model}
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        if status_code == 401:
+            raise HTTPException(status_code=502, detail="Ключ Groq не принят. Проверьте GROQ_API_KEY в настройках backend.")
+        if status_code == 429:
+            raise HTTPException(status_code=429, detail="Сервис ИИ временно ограничил запросы. Попробуйте чуть позже.")
+        raise HTTPException(status_code=502, detail=f"Ошибка провайдера ИИ: HTTP {status_code}.")
+    except (httpx.TimeoutException, httpx.RequestError):
+        raise HTTPException(status_code=504, detail="Сервис ИИ не ответил вовремя. Попробуйте ещё раз.")
+    except Exception:
+        raise HTTPException(status_code=502, detail="Не удалось обработать ответ ИИ. Попробуйте ещё раз.")
 
 @app.get("/health")
 def health():
