@@ -4,7 +4,7 @@ import { Plus, MessageSquare, Settings, Sun, Moon, Send, Sparkles, Menu, X, Penc
 type Chat = {id:number; title:string; created_at:string; updated_at:string};
 type Message = {id:number; role:"user"|"assistant"; content:string; created_at:string};
 const STORAGE_KEY = "tuuux_guest_chats_v1";
-const API_BASE = ((import.meta as any).env?.VITE_API_URL || "https://odd-flower-2c71.dgeey222.workers.dev").replace(/\/$/, "");
+const API_BASE = "https://odd-flower-2c71.dgeey222.workers.dev";
 const MODEL_KEY = "tuuux_model_v1";
 type StoredData = {chats:Chat[]; messages:Record<number,Message[]>};
 export default function App(){
