@@ -1,11 +1,12 @@
 FROM python:3.11-slim
 
-WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY backend/requirements.txt ./requirements.txt
+RUN git clone --depth 1 https://github.com/fedsf3s/TuuuxWorld.git /src
+
+WORKDIR /src/backend
 RUN pip install --no-cache-dir -r requirements.txt
-
-COPY backend/app ./app
 
 ENV PORT=7860
 ENV FRONTEND_URL=https://fedsf3s.github.io/TuuuxWorld
@@ -14,5 +15,4 @@ ENV DATABASE_URL=sqlite:////tmp/tuuux_ai.db
 ENV PYTHONUNBUFFERED=1
 
 EXPOSE 7860
-
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
