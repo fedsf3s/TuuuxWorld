@@ -74,16 +74,26 @@ modId: ${modId}
 - Не более 35 файлов, суммарно до 220000 символов. Укажи только необходимые файлы.
 - Если требование невозможно реализовать корректно на этой версии, реализуй максимально близкий работающий вариант и объясни это в README.md внутри src/main/resources/.
 - В ответе должен быть именно JSON с полными содержимыми файлов.`;
-        const response = await fetch(`${API}/models/${modelId(body.model)}:generateContent?key=${env.GEMINI_API_KEY}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 20000, responseMimeType: "application/json" }
-          })
-        });
-        const data = await response.json();
-        if (!response.ok) return json({ error: data.error?.message || "ИИ не смог подготовить исходники мода." }, response.status);
+        const preferredModel = modelId(body.model);
+        const fallbackModel = preferredModel === "gemini-3.5-flash" ? "gemini-3.5-flash-lite" : "gemini-3.5-flash";
+        let response, data;
+        for (const candidateModel of [preferredModel, fallbackModel]) {
+          response = await fetch(`${API}/models/${candidateModel}:generateContent?key=${env.GEMINI_API_KEY}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.2, maxOutputTokens: 20000, responseMimeType: "application/json" }
+            })
+          });
+          data = await response.json().catch(() => ({}));
+          if (response.ok) break;
+          const message = String(data.error?.message || "");
+          const retryable = response.status === 429 || response.status >= 500 || /high demand|overloaded|temporarily unavailable|rate limit/i.test(message);
+          if (!retryable || candidateModel === fallbackModel) {
+            return json({ error: message || "ИИ не смог подготовить исходники мода. Попробуй ещё раз позже." }, response.status);
+          }
+        }
         const raw = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
         let project;
         try { project = JSON.parse(raw); } catch { return json({ error: "ИИ вернул некорректный формат исходников. Попробуй уточнить описание мода." }, 502); }
