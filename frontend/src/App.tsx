@@ -45,7 +45,7 @@ export default function App(){
     const pending=[...prior,userMsg];
     setMessages(pending);setMessageStore(p=>({...p,[id!]:pending}));
     setChats(p=>p.map(x=>x.id===id?{...x,title:x.title==="Новый чат"?text.slice(0,40):x.title,updated_at:now}:x));
-    const isModRequest=/(?:сделай|создай|сгенерируй|собери|напиши|разработай|нужен|хочу).{0,100}(?:minecraft|майнкрафт|мод|\\.jar)|(?:minecraft|майнкрафт).{0,100}(?:мод|\\.jar)/i.test(text);
+    const isModRequest=/(?:minecraft|майнкрафт)/i.test(text)&&/(?:мод|mod|\.jar)/i.test(text)&&/(?:созда|сдела|сгенер|собра|напиш|разработ|нуж|хоч|готов|полноценн|код)/i.test(text);
     try{
       if(!API_BASE)throw new Error("ИИ-сервер ещё не подключён.");
       let answerText="";
