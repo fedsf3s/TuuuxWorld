@@ -1,28 +1,21 @@
-name: Build TUUX generated Minecraft mod
+name: Build generated Minecraft mods
 
 on:
-  workflow_dispatch:
-    inputs:
-      project_folder:
-        description: "Folder containing the generated Gradle mod project"
-        required: true
-        default: "generated-project"
-        type: string
+  push:
+    branches: [main]
+    paths:
+      - "minecraft/requests/*.json"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
+    name: Build Minecraft mod JAR
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout generated project
+      - name: Checkout
         uses: actions/checkout@v4
-      - name: Validate project
-        shell: bash
-        run: |
-          test -f "${{ inputs.project_folder }}/settings.gradle" -o -f "${{ inputs.project_folder }}/settings.gradle.kts"
-          test -f "${{ inputs.project_folder }}/build.gradle" -o -f "${{ inputs.project_folder }}/build.gradle.kts"
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -32,13 +25,118 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.12"
-      - name: Build generated mod
-        working-directory: ${{ inputs.project_folder }}
-        run: gradle build --no-daemon
-      - name: Upload JAR
+      - name: Prepare generated project
+        id: prepare
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+          changed = subprocess.check_output(["git", "show", "--format=", "--name-only", os.environ["GITHUB_SHA"]], text=True).splitlines()
+          requests = [p for p in changed if re.fullmatch(r"minecraft/requests/[a-f0-9]{12}\\.json", p)]
+          if len(requests) != 1:
+              raise SystemExit(f"Expected exactly one mod request, found {len(requests)}")
+          req_path = pathlib.Path(requests[0])
+          req = json.loads(req_path.read_text(encoding="utf-8"))
+          build_id = str(req.get("buildId", ""))
+          mod_id = str(req.get("modId", ""))
+          if not re.fullmatch(r"[a-f0-9]{12}", build_id) or req_path.stem != build_id:
+              raise SystemExit("Invalid build ID")
+          if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", mod_id):
+              raise SystemExit("Invalid mod ID")
+          root = pathlib.Path("minecraft/generated") / build_id
+          root.mkdir(parents=True, exist_ok=True)
+          total = 0
+          files = req.get("files", [])
+          if not isinstance(files, list) or not files or len(files) > 35:
+              raise SystemExit("Invalid generated source file list")
+          for item in files:
+              rel = pathlib.PurePosixPath(str(item.get("path", "")))
+              data = str(item.get("content", ""))
+              if rel.is_absolute() or ".." in rel.parts or not (str(rel).startswith("src/main/java/") or str(rel).startswith("src/main/resources/")):
+                  raise SystemExit(f"Unsafe source path: {rel}")
+              total += len(data)
+              if not data or len(data) > 50000:
+                  raise SystemExit(f"Invalid source file: {rel}")
+              target = root.joinpath(*rel.parts)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_text(data, encoding="utf-8")
+          if total > 220000:
+              raise SystemExit("Generated project is too large")
+          name = str(req.get("name", "Tuuux generated mod")).replace("\\", " ").replace('"', "'").replace("\n", " ")[:80]
+          desc = (str(req.get("kind", "Minecraft mod")) + ": " + str(req.get("name", "Generated with Tuuux AI"))).replace("\\", " ").replace('"', "'").replace("\n", " ")[:240]
+          (root / "settings.gradle").write_text("pluginManagement { repositories { maven { url = 'https://maven.neoforged.net/releases' }; gradlePluginPortal() } }\\nrootProject.name = '" + mod_id + "'\\n", encoding="utf-8")
+          (root / "gradle.properties").write_text(
+              "org.gradle.jvmargs=-Xmx3G\\norg.gradle.daemon=false\\nmod_id=" + mod_id +
+              "\\nmod_name=" + name + "\\nmod_version=1.0.0\\nmod_group_id=com.tuuux\\nneo_version=21.1.172\\nmod_license=All Rights Reserved\\nmod_authors=Tuuux AI\\n",
+              encoding="utf-8")
+          build_gradle = """plugins {
+              id 'java-library'
+              id 'net.neoforged.moddev' version '2.0.107'
+          }
+          group = providers.gradleProperty('mod_group_id').get()
+          version = providers.gradleProperty('mod_version').get()
+          base.archivesName = providers.gradleProperty('mod_id').get()
+          java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+          neoForge {
+              version = providers.gradleProperty('neo_version').get()
+              runs {
+                  client { client() }
+                  server { server() }
+              }
+              mods {
+                  MOD_ID_PLACEHOLDER {
+                      sourceSet sourceSets.main
+                  }
+              }
+          }
+          """.replace("MOD_ID_PLACEHOLDER", '"' + mod_id + '"')
+          (root / "build.gradle").write_text(build_gradle, encoding="utf-8")
+          meta = root / "src/main/resources/META-INF/neoforge.mods.toml"
+          meta.parent.mkdir(parents=True, exist_ok=True)
+          toml = f'''modLoader="javafml"
+          loaderVersion="[4,)"
+          license="All Rights Reserved"
+          [[mods]]
+          modId="{mod_id}"
+          version="1.0.0"
+          displayName="{name}"
+          authors="Tuuux AI"
+          description="""{desc}"""
+          [[dependencies.{mod_id}]]
+          modId="neoforge"
+          type="required"
+          versionRange="[21.1.172,)"
+          ordering="NONE"
+          side="BOTH"
+          [[dependencies.{mod_id}]]
+          modId="minecraft"
+          type="required"
+          versionRange="[1.21.1,1.22)"
+          ordering="NONE"
+          side="BOTH"
+          '''
+          meta.write_text(toml, encoding="utf-8")
+          (root / "README.txt").write_text("Generated by Tuuux AI. Minecraft Java 1.21.1, NeoForge 21.1.172, Java 21.\\n", encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"build_id={build_id}\\n")
+              out.write(f"jar_path={root}/build/libs/*.jar\\n")
+          print(f"Prepared {build_id} ({mod_id}) with {len(files)} source files")
+          PY
+      - name: Build mod
+        run: gradle -p "${{ github.workspace }}/minecraft/generated/${{ steps.prepare.outputs.build_id }}" build --no-daemon
+      - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TUUX-Minecraft-Mod
-          path: ${{ inputs.project_folder }}/build/libs/*.jar
+          name: Tuuux-Mod-${{ steps.prepare.outputs.build_id }}
+          path: minecraft/generated/${{ steps.prepare.outputs.build_id }}/build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
+      - name: Publish downloadable JAR
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mod-${{ steps.prepare.outputs.build_id }}
+          name: Tuuux Minecraft Mod ${{ steps.prepare.outputs.build_id }}
+          target_commitish: main
+          make_latest: false
+          files: ${{ steps.prepare.outputs.jar_path }}
+          fail_on_unmatched_files: true
